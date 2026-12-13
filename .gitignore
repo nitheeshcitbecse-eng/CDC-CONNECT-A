@@ -1,0 +1,43 @@
+# ---- Secrets: commit the .env.example files only ----
+.env
+.env.*
+!.env.example
+
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+*.pem
+
+# ---- frontend (Expo) ----
+node_modules/
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.tsbuildinfo
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+# generated native folders: configure native behaviour in app.json instead
+frontend/ios/
+frontend/android/
+
+# ---- backend (FastAPI) ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.db
+backend/uploads/*
+!backend/uploads/.gitkeep

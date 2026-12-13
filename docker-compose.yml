@@ -1,0 +1,49 @@
+# Backend + PostgreSQL for local development:
+#   docker compose up --build        API on http://localhost:8000 (docs at /docs)
+# Settings come from backend/.env when it exists (copy backend/.env.example); the database
+# URL below always points at the db container. The mobile app runs outside Docker:
+# cd frontend && npx expo start  (set EXPO_PUBLIC_API_URL in frontend/.env).
+
+name: cdc-connect
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cdc_connect
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    # Local only, so a backend run outside Docker (uvicorn --reload) can use it too, at
+    # localhost:5433 (not 5432, which a locally installed PostgreSQL usually has).
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d cdc_connect"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/cdc_connect
+      UPLOAD_DIR: /app/uploads
+    ports:
+      # All interfaces: a phone on the same Wi-Fi reaches the API at http://<this computer's IP>:8000
+      - "${API_PORT:-8000}:8000"
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  uploads:

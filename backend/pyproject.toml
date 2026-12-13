@@ -1,0 +1,20 @@
+# Tool settings only: dependencies are in requirements.txt.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+# B008: FastAPI's File(...) / Query(...) defaults are the intended style.
+# B904: raising a new AppError inside except is deliberate (the client gets a clean message).
+ignore = ["B008", "B904"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "tests", "scripts"]
