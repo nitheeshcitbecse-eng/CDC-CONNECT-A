@@ -6,6 +6,12 @@ export const API_URL = (process.env.EXPO_PUBLIC_API_URL || "").trim().replace(/\
 
 // Render's free tier can take ~50s to wake up, so allow a generous timeout.
 const TIMEOUT_MS = 60000;
+// Uploads also need time for the file itself on a slow mobile connection.
+const UPLOAD_TIMEOUT_MS = 120000;
+
+const NO_API_URL = "The server address isn't set. Add EXPO_PUBLIC_API_URL to .env and restart.";
+const TIMEOUT_MESSAGE = "The server is taking too long to answer. Try again in a moment.";
+const NETWORK_MESSAGE = "Can't reach the server. Check your connection and try again.";
 
 export class ApiError extends Error {
   constructor(message, status, code) {
@@ -44,10 +50,19 @@ export function buildUrl(path, query) {
 
 const isFormData = (body) => typeof FormData !== "undefined" && body instanceof FormData;
 
-export async function request(path, { method = "GET", body, query, raw = false, signal } = {}) {
-  if (!API_URL) {
-    throw new ApiError("The server address isn't set. Add EXPO_PUBLIC_API_URL to .env and restart.", 0, "no_api_url");
+// The ApiError for a failed response (data: its parsed JSON body, if any).
+function errorFromResponse(status, data, sentToken) {
+  const code = data?.error?.code;
+  // Sign out only if the rejected token is still the current one (not after a fresh login).
+  const sessionRejected = status === 401 || code === "account_rejected";
+  if (sessionRejected && sentToken && sentToken === token && unauthorizedHandler) {
+    unauthorizedHandler(data?.error?.message);
   }
+  return new ApiError(data?.error?.message || `Request failed (${status})`, status, code);
+}
+
+export async function request(path, { method = "GET", body, query, raw = false, signal } = {}) {
+  if (!API_URL) throw new ApiError(NO_API_URL, 0, "no_api_url");
   const sentToken = token;
   const headers = { Accept: "application/json" };
   const form = isFormData(body);
@@ -76,9 +91,9 @@ export async function request(path, { method = "GET", body, query, raw = false, 
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     });
   } catch (error) {
-    if (timedOut) throw new ApiError("The server is taking too long to answer. Try again in a moment.", 0, "timeout");
+    if (timedOut) throw new ApiError(TIMEOUT_MESSAGE, 0, "timeout");
     if (error?.name === "AbortError") throw error;
-    throw new ApiError("Can't reach the server. Check your connection and try again.", 0, "network");
+    throw new ApiError(NETWORK_MESSAGE, 0, "network");
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener?.("abort", onAbort);
@@ -86,18 +101,44 @@ export async function request(path, { method = "GET", body, query, raw = false, 
 
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    const code = data?.error?.code;
-    // Sign out only if the rejected token is still the current one (not after a fresh login).
-    const sessionRejected = response.status === 401 || code === "account_rejected";
-    if (sessionRejected && sentToken && sentToken === token && unauthorizedHandler) {
-      unauthorizedHandler(data?.error?.message);
-    }
-    throw new ApiError(data?.error?.message || `Request failed (${response.status})`, response.status, code);
+    throw errorFromResponse(response.status, data, sentToken);
   }
 
   if (raw) return response;
   if (response.status === 204) return null;
   return response.json();
+}
+
+// POST a FormData with upload progress (fetch can't report it; XMLHttpRequest can).
+// onProgress(fraction) gets 0..1 as the file is sent. Resolves with the JSON body.
+export function upload(path, form, { onProgress } = {}) {
+  if (!API_URL) return Promise.reject(new ApiError(NO_API_URL, 0, "no_api_url"));
+  const sentToken = token;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", buildUrl(path));
+    xhr.timeout = UPLOAD_TIMEOUT_MS;
+    xhr.setRequestHeader("Accept", "application/json");
+    if (sentToken) xhr.setRequestHeader("Authorization", `Bearer ${sentToken}`);
+    if (onProgress && xhr.upload) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress(Math.min(1, event.loaded / event.total));
+      };
+    }
+    xhr.onload = () => {
+      let data = null;
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        data = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+      else reject(errorFromResponse(xhr.status, data, sentToken));
+    };
+    xhr.onerror = () => reject(new ApiError(NETWORK_MESSAGE, 0, "network"));
+    xhr.ontimeout = () => reject(new ApiError(TIMEOUT_MESSAGE, 0, "timeout"));
+    xhr.send(form);
+  });
 }
 
 export const http = {

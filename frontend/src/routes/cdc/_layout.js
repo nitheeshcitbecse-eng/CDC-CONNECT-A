@@ -12,6 +12,7 @@ export default function CdcLayout() {
         <Stack.Screen name="referrals/[id]" />
         <Stack.Screen name="openings/new" />
         <Stack.Screen name="openings/[id]/applicants" />
+        <Stack.Screen name="openings/[id]/shortlist" />
         <Stack.Screen name="openings/[id]/edit" />
         <Stack.Screen name="profile" />
       </Stack>

@@ -8,10 +8,12 @@ from fastapi.staticfiles import StaticFiles
 from app import __version__
 from app.config import settings
 from app.core.keep_awake import start_keep_awake
+from app.core.llm import log_llm_config
 from app.core.migrations import run_migrations
 from app.database import SessionLocal, engine, warm_pool
 from app.middleware import setup_middleware
-from app.routers import alumni, auth, health, invites, openings, referrals, users
+from app.routers import alumni, applications, auth, health, invites, openings, referrals, users
+from app.services.resume_scoring import recover_interrupted_scoring
 from app.services.seed_service import ensure_cdc_admin, seed_demo
 
 logging.basicConfig(
@@ -31,6 +33,11 @@ async def lifespan(_: FastAPI):
         ensure_cdc_admin(db)
         if settings.SEED_DEMO:
             seed_demo(db)
+        # A restart kills in-flight resume scoring: let the CDC retry it.
+        recovered = recover_interrupted_scoring(db)
+        if recovered:
+            log.warning("Marked %d interrupted resume scoring(s) as failed; the CDC can retry them", recovered)
+    log_llm_config()
     warm_pool()
     keep_awake_task = start_keep_awake()
     log.info("%s API v%s started (%s)", settings.APP_NAME, __version__, settings.ENV)
@@ -57,6 +64,7 @@ def create_app() -> FastAPI:
         users.router,
         referrals.router,
         openings.router,
+        applications.router,
         alumni.router,
         invites.router,
     ):

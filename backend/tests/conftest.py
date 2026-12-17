@@ -15,6 +15,11 @@ os.environ["AUTO_MIGRATE"] = "false"
 os.environ["ENV"] = "test"
 os.environ["UPLOAD_DIR"] = os.path.join(_tmp, "uploads")
 os.environ["KEEP_AWAKE_URL"] = ""
+# Never call a real AI provider, whatever backend/.env holds: tests stub the evaluator.
+os.environ["LLM_PROVIDER"] = "groq"
+os.environ["GROQ_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["LLM_TEMPERATURE"] = ""
 
 from datetime import date, timedelta  # noqa: E402
 

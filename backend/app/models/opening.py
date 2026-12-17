@@ -1,10 +1,13 @@
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core import clock
 from app.database import Base
+from app.models.referral import JsonList
+
+DEFAULT_SHORTLIST_SIZE = 3
 
 
 class OpeningType:
@@ -35,6 +38,10 @@ class Opening(Base):
     batch_from: Mapped[int] = mapped_column(Integer)
     batch_to: Mapped[int] = mapped_column(Integer)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # AI resume shortlisting: the skills resumes are scored against, and how many applicants to shortlist.
+    required_skills: Mapped[list[str]] = mapped_column(JsonList, default=list, server_default=text("'[]'"))
+    shortlist_size: Mapped[int] = mapped_column(Integer, default=DEFAULT_SHORTLIST_SIZE, server_default=text("3"))
 
     status: Mapped[str] = mapped_column(String(20), default=OpeningStatus.OPEN, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

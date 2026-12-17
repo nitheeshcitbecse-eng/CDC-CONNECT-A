@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { Download, Pencil, Phone, RotateCcw, Trash2, XCircle } from "lucide-react-native";
+import { Download, Pencil, Phone, RotateCcw, Sparkles, Trash2, XCircle } from "lucide-react-native";
 import { useState } from "react";
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { openingsApi } from "../../api/openings";
@@ -130,8 +130,16 @@ export default function ApplicantsScreen() {
             .join(" · ")}
         </Text>
         <Text style={[textStyles.meta, { marginTop: 4 }]}>{batchRange(opening.batch_from, opening.batch_to)}</Text>
+        {opening.required_skills?.length ? (
+          <Text style={[textStyles.meta, { marginTop: 4 }]}>
+            {t("applicants.skillsLine", { skills: opening.required_skills.join(", ") })}
+          </Text>
+        ) : null}
         {opening.description ? <Text style={[textStyles.prose, styles.description]}>{opening.description}</Text> : null}
         <CardActions wrap>
+          <Button size="sm" icon={Sparkles} onPress={() => router.push(`/cdc/openings/${id}/shortlist`)}>
+            {t("applicants.shortlist")}
+          </Button>
           <Button variant="secondary" size="sm" icon={Pencil} onPress={() => router.push(`/cdc/openings/${id}/edit`)}>
             {t("common.edit")}
           </Button>

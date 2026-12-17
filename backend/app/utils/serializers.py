@@ -1,7 +1,15 @@
 """Turn ORM objects into response schemas, including the computed fields."""
 
 from app.models import Application, Opening, Referral, User
-from app.schemas import AlumniBrief, ApplicantOut, OpeningOut, ReferralOut, UserOut
+from app.schemas import (
+    AlumniBrief,
+    ApplicantOut,
+    OpeningOut,
+    RankedCandidate,
+    ReferralOut,
+    ShortlistCandidate,
+    UserOut,
+)
 
 
 def user_out(user: User) -> UserOut:
@@ -51,6 +59,8 @@ def opening_out(
         batch_from=opening.batch_from,
         batch_to=opening.batch_to,
         description=opening.description,
+        required_skills=list(opening.required_skills or []),
+        shortlist_size=opening.shortlist_size,
         status=opening.status,
         is_expired=opening.is_expired,
         created_at=opening.created_at,
@@ -66,3 +76,27 @@ def applicant_out(application: Application) -> ApplicantOut:
         applied_at=application.created_at,
         alumni=alumni_brief(application.alumni),
     )
+
+
+def shortlist_candidate(application: Application) -> ShortlistCandidate:
+    """A scored applicant with the contact details from their profile. Never the resume text."""
+    alumni = application.alumni
+    return ShortlistCandidate(
+        application_id=application.id,
+        name=alumni.name,
+        email=alumni.email,
+        phone=alumni.phone,
+        # The company the AI read on the resume; the profile's when the resume didn't say.
+        current_company=application.current_company or alumni.company,
+        final_score=application.final_score or 0,
+        skill_match_score=application.skill_match_score or 0,
+        experience_relevance_score=application.experience_relevance_score or 0,
+        matched_skills=list(application.matched_skills or []),
+        missing_skills=list(application.missing_skills or []),
+        reason=application.reason,
+        applied_at=application.created_at,
+    )
+
+
+def ranked_candidate(application: Application, rank: int) -> RankedCandidate:
+    return RankedCandidate(rank=rank, **shortlist_candidate(application).model_dump())

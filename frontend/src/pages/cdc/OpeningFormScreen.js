@@ -9,10 +9,13 @@ import { ErrorState, Notice, PageLoader } from "../../components/Feedback";
 import { DateField, Input, TextArea } from "../../components/FormFields";
 import { ActionBar, Screen, TopBar } from "../../components/Layout";
 import Segmented from "../../components/Segmented";
+import SkillInput from "../../components/SkillInput";
 import { useToast } from "../../context/ToastContext";
+import { colors, fonts } from "../../theme";
 import { t } from "../../utils/strings";
 import { OPENING_TYPES } from "../../utils/constants";
 import { todayISO } from "../../utils/format";
+import { DEFAULT_SHORTLIST_SIZE, SHORTLIST_SIZES } from "../../utils/shortlist";
 import { openingChanges, validateOpening } from "../../utils/validators";
 
 const year = new Date().getFullYear();
@@ -27,6 +30,8 @@ const EMPTY = {
   batch_from: String(year - 4),
   batch_to: String(year - 1),
   description: "",
+  required_skills: [],
+  shortlist_size: DEFAULT_SHORTLIST_SIZE,
 };
 
 const toForm = (o) => ({
@@ -39,6 +44,8 @@ const toForm = (o) => ({
   batch_from: String(o.batch_from),
   batch_to: String(o.batch_to),
   description: o.description || "",
+  required_skills: o.required_skills || [],
+  shortlist_size: o.shortlist_size || DEFAULT_SHORTLIST_SIZE,
 });
 
 const toPayload = (f) => ({
@@ -51,6 +58,8 @@ const toPayload = (f) => ({
   batch_from: Number(f.batch_from),
   batch_to: Number(f.batch_to),
   description: f.description.trim() || null,
+  required_skills: f.required_skills,
+  shortlist_size: f.shortlist_size,
 });
 
 // Post an opening (/cdc/openings/new) or edit one (/cdc/openings/[id]/edit).
@@ -227,6 +236,26 @@ export default function OpeningFormScreen() {
           onChangeText={set("description")}
           placeholder={t("openingForm.descriptionPlaceholder")}
         />
+        <SkillInput
+          label={t("openingForm.skills")}
+          hint={t("openingForm.skillsHint")}
+          placeholder={t("openingForm.skillsPlaceholder")}
+          value={form.required_skills}
+          onChange={set("required_skills")}
+          error={err("required_skills")}
+        />
+        <View style={{ gap: 6 }}>
+          <Text style={textStyles.fieldLabel}>{t("openingForm.shortlistSize")}</Text>
+          <Segmented
+            value={form.shortlist_size}
+            onChange={set("shortlist_size")}
+            accessibilityLabel={t("openingForm.shortlistSize")}
+            options={SHORTLIST_SIZES.map((size) => ({ value: size, label: String(size) }))}
+          />
+          <Text style={err("shortlist_size") ? textStyles.error : styles.hint}>
+            {err("shortlist_size") || t("openingForm.shortlistHint")}
+          </Text>
+        </View>
       </Card>
       <Notice icon="users">{t("openingForm.notice")}</Notice>
     </Screen>
@@ -237,4 +266,5 @@ const styles = StyleSheet.create({
   form: { gap: 14 },
   row: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
   half: { flex: 1 },
+  hint: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.muted },
 });

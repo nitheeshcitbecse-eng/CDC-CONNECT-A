@@ -3,7 +3,16 @@ from datetime import date, datetime
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core import clock
-from app.schemas.common import OpeningStatusLiteral, OpeningTypeLiteral, clean_text
+from app.schemas.common import (
+    DEFAULT_SHORTLIST_SIZE,
+    MAX_REQUIRED_SKILLS,
+    SHORTLIST_MAX,
+    SHORTLIST_MIN,
+    OpeningStatusLiteral,
+    OpeningTypeLiteral,
+    clean_skill_list,
+    clean_text,
+)
 from app.schemas.user import AlumniBrief
 
 
@@ -17,11 +26,19 @@ class OpeningCreate(BaseModel):
     batch_from: int = Field(ge=1990, le=2100)
     batch_to: int = Field(ge=1990, le=2100)
     description: str | None = Field(None, max_length=4000)
+    # AI shortlisting. Both optional, so clients that don't send them keep working.
+    required_skills: list[str] = Field(default_factory=list, max_length=MAX_REQUIRED_SKILLS)
+    shortlist_size: int = Field(DEFAULT_SHORTLIST_SIZE, ge=SHORTLIST_MIN, le=SHORTLIST_MAX)
 
     @field_validator("company", "role", "location", "description", mode="before")
     @classmethod
     def strip(cls, value):
         return clean_text(value) if isinstance(value, str) else value
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def skills(cls, value):
+        return clean_skill_list(value)
 
     @field_validator("apply_by")
     @classmethod
@@ -50,11 +67,18 @@ class OpeningUpdate(BaseModel):
     batch_to: int | None = Field(None, ge=1990, le=2100)
     description: str | None = Field(None, max_length=4000)
     status: OpeningStatusLiteral | None = None
+    required_skills: list[str] | None = Field(None, max_length=MAX_REQUIRED_SKILLS)
+    shortlist_size: int | None = Field(None, ge=SHORTLIST_MIN, le=SHORTLIST_MAX)
 
     @field_validator("company", "role", "location", "description", mode="before")
     @classmethod
     def strip(cls, value):
         return clean_text(value) if isinstance(value, str) else value
+
+    @field_validator("required_skills", mode="before")
+    @classmethod
+    def skills(cls, value):
+        return clean_skill_list(value)
 
     @model_validator(mode="after")
     def has_changes(self):
@@ -74,6 +98,8 @@ class OpeningOut(BaseModel):
     batch_from: int
     batch_to: int
     description: str | None = None
+    required_skills: list[str] = Field(default_factory=list)
+    shortlist_size: int = DEFAULT_SHORTLIST_SIZE
     status: str
     is_expired: bool
     created_at: datetime | None = None

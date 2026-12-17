@@ -42,6 +42,18 @@ class Conflict(AppError):
     code = "conflict"
 
 
+class PayloadTooLarge(AppError):
+    status_code = 413
+    code = "payload_too_large"
+
+
+class Unprocessable(AppError):
+    """The request is well formed but its content can't be used (e.g. a scanned PDF with no text)."""
+
+    status_code = 422
+    code = "unprocessable"
+
+
 def error_body(code: str, message: str, details: list | None = None) -> dict:
     body: dict = {"error": {"code": code, "message": message}}
     if details:

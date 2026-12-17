@@ -1,7 +1,9 @@
 import { router, useLocalSearchParams } from "expo-router";
+import { FileUp } from "lucide-react-native";
 import { useCallback } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { openingsApi } from "../../api/openings";
+import ApplyResumeSheet from "../../components/ApplyResumeSheet";
 import { textStyles } from "../../components/AppText";
 import Badge from "../../components/Badge";
 import Button, { TextLink } from "../../components/Button";
@@ -19,8 +21,17 @@ export default function OpeningDetailScreen() {
   const { id } = useLocalSearchParams();
   const { user, isVerified } = useAuth();
   const { data: opening, error, loading, reload, refresh, refreshing, setData } = useAsync(() => openingsApi.get(id), [id]);
-  const onUpdated = useCallback((o) => setData(o), [setData]);
-  const { apply, withdraw, busyId } = useApply(onUpdated);
+  // Whether this alumnus applied with a resume (it is then under review). No scores are shown to alumni.
+  const mine = useAsync(() => openingsApi.myApplication(id), [id]);
+  const { reload: reloadMine } = mine;
+  const onUpdated = useCallback(
+    (o) => {
+      setData(o);
+      reloadMine();
+    },
+    [setData, reloadMine],
+  );
+  const { apply, withdraw, busyId, sheet } = useApply(onUpdated);
 
   const header = <TopBar title={t("opening.title")} fallback="/home" />;
   if (loading && !opening) return <Screen header={header}><PageLoader /></Screen>;
@@ -36,6 +47,7 @@ export default function OpeningDetailScreen() {
   const closed = opening.status === "closed" || opening.is_expired;
   const busy = busyId === opening.id;
   const range = batchRange(opening.batch_from, opening.batch_to);
+  const skills = opening.required_skills || [];
 
   let action;
   if (opening.has_applied) {
@@ -52,8 +64,8 @@ export default function OpeningDetailScreen() {
     action = <Button block disabled>{t("opening.onlyFor", { range })}</Button>;
   } else {
     action = (
-      <Button block loading={busy} onPress={() => apply(opening)}>
-        {t("openings.apply")}
+      <Button block icon={FileUp} loading={busy} onPress={() => apply(opening)}>
+        {t("openings.applyWithResume")}
       </Button>
     );
   }
@@ -62,7 +74,10 @@ export default function OpeningDetailScreen() {
     <Screen
       header={header}
       refreshing={refreshing}
-      onRefresh={refresh}
+      onRefresh={() => {
+        refresh();
+        reloadMine();
+      }}
       footer={<ActionBar caption={t("opening.caption")}>{action}</ActionBar>}
     >
       <View style={styles.head}>
@@ -74,6 +89,8 @@ export default function OpeningDetailScreen() {
             <Badge tone="gray">{t("openings.closed")}</Badge>
           ) : opening.is_expired ? (
             <Badge tone="amber">{t("openings.expired")}</Badge>
+          ) : opening.has_applied ? (
+            <Badge tone="green">{t("openings.appliedPill")}</Badge>
           ) : null}
         </View>
         <Text style={textStyles.detailTitle} accessibilityRole="header">
@@ -89,6 +106,19 @@ export default function OpeningDetailScreen() {
           { label: t("opening.whoCanApply"), value: range },
         ]}
       />
+
+      {skills.length ? (
+        <Card>
+          <Text style={[textStyles.label, { marginBottom: 8 }]}>{t("opening.skills")}</Text>
+          <View style={styles.skills}>
+            {skills.map((skill) => (
+              <Badge key={skill} tone="blue">
+                {skill}
+              </Badge>
+            ))}
+          </View>
+        </Card>
+      ) : null}
 
       {opening.description ? (
         <Card>
@@ -113,14 +143,17 @@ export default function OpeningDetailScreen() {
 
       {opening.has_applied ? (
         <Notice tone="success" icon="info">
-          {t("opening.appliedNotice")}
+          {mine.data?.has_resume ? t("opening.underReviewNotice") : t("opening.appliedNotice")}
         </Notice>
       ) : null}
+
+      <ApplyResumeSheet {...sheet} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   head: { gap: 8 },
-  badges: { flexDirection: "row", gap: 8 },
+  badges: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  skills: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
 });

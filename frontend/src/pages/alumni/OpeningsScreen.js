@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { openingsApi } from "../../api/openings";
+import ApplyResumeSheet from "../../components/ApplyResumeSheet";
 import { EmptyState, ErrorState, PageLoader } from "../../components/Feedback";
 import { Screen, TopBar } from "../../components/Layout";
 import OpeningCard from "../../components/OpeningCard";
@@ -15,7 +16,7 @@ export default function OpeningsScreen() {
   const openings = useAsync(() => openingsApi.list(), []);
   const { setData } = openings;
   const onUpdated = useCallback((o) => setData((list) => replaceById(list, o)), [setData]);
-  const { apply, busyId } = useApply(onUpdated);
+  const { apply, busyId, sheet } = useApply(onUpdated);
   useReloadOnFocus(openings.reload);
 
   const header = <TopBar title={t("openings.title")} fallback="/home" />;
@@ -42,6 +43,7 @@ export default function OpeningsScreen() {
       ) : (
         list.map((o) => <OpeningCard key={o.id} opening={o} onApply={apply} applying={busyId === o.id} />)
       )}
+      <ApplyResumeSheet {...sheet} />
     </Screen>
   );
 }

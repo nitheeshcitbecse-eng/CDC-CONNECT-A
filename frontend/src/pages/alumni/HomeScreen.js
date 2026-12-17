@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { openingsApi } from "../../api/openings";
 import { referralsApi } from "../../api/referrals";
+import ApplyResumeSheet from "../../components/ApplyResumeSheet";
 import { textStyles } from "../../components/AppText";
 import Avatar from "../../components/Avatar";
 import Button, { TextLink } from "../../components/Button";
@@ -25,7 +26,7 @@ export default function HomeScreen() {
   const referrals = useAsync(() => referralsApi.mine(), []);
   const { setData: setOpenings } = openings;
   const onUpdated = useCallback((o) => setOpenings((list) => replaceById(list, o)), [setOpenings]);
-  const { apply, busyId } = useApply(onUpdated);
+  const { apply, busyId, sheet } = useApply(onUpdated);
   const pending = usePendingCheck();
 
   const { reload: reloadOpenings } = openings;
@@ -99,6 +100,7 @@ export default function HomeScreen() {
           .slice(0, 4)
           .map((r) => <ReferralCard key={r.id} referral={r} onPress={() => router.push(`/referrals/${r.id}/edit`)} />)
       )}
+      <ApplyResumeSheet {...sheet} />
     </Screen>
   );
 }

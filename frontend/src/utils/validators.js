@@ -1,5 +1,7 @@
 // Form checks. Each returns { field: stringKey } for the fields that fail; screens turn
 // the keys with t(). Same rules as the web app and the backend schemas.
+import { MAX_SKILLS, SHORTLIST_SIZES } from "./shortlist";
+
 export const isEmail = (value = "") => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(value).trim());
 export const isPhone = (value = "") => /^\+?[0-9][0-9 -]{8,17}[0-9]$/.test(String(value).trim());
 export const isUrl = (value = "") => /^https?:\/\/\S+\.\S+/.test(String(value).trim());
@@ -87,12 +89,19 @@ export function validateOpening(form, today, original = null) {
   if (!validYear(from)) errors.batch_from = "v.batchYear";
   if (!validYear(to)) errors.batch_to = "v.batchYear";
   if (validYear(from) && validYear(to) && from > to) errors.batch_to = "v.batchOrder";
+
+  if (form.shortlist_size != null && !SHORTLIST_SIZES.includes(Number(form.shortlist_size))) {
+    errors.shortlist_size = "v.shortlistSize";
+  }
+  if ((form.required_skills || []).length > MAX_SKILLS) errors.required_skills = "v.skillsMax";
   return errors;
 }
 
+// Lists (required skills) are compared by value, everything else as is.
+const sameValue = (a, b) =>
+  Array.isArray(a) || Array.isArray(b) ? JSON.stringify(a ?? []) === JSON.stringify(b ?? []) : (a ?? null) === (b ?? null);
+
 // Only the fields that differ from the saved opening (PATCH body).
 export function openingChanges(payload, original) {
-  return Object.fromEntries(
-    Object.entries(payload).filter(([key, value]) => (original[key] ?? null) !== (value ?? null)),
-  );
+  return Object.fromEntries(Object.entries(payload).filter(([key, value]) => !sameValue(original[key], value)));
 }

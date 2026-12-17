@@ -73,6 +73,22 @@ describe("validateOpening", () => {
       role: "R2",
     });
   });
+
+  it("checks the shortlist size and the number of skills", () => {
+    expect(validateOpening({ ...base, shortlist_size: 3, required_skills: ["Python"] }, TODAY)).toEqual({});
+    expect(validateOpening({ ...base, shortlist_size: 6 }, TODAY).shortlist_size).toBe("v.shortlistSize");
+    const many = Array.from({ length: 31 }, (_, i) => `S${i}`);
+    expect(validateOpening({ ...base, required_skills: many }, TODAY).required_skills).toBe("v.skillsMax");
+  });
+
+  it("compares skill lists by value", () => {
+    const original = { required_skills: ["Python", "SQL"], shortlist_size: 3 };
+    expect(openingChanges({ required_skills: ["Python", "SQL"], shortlist_size: 3 }, original)).toEqual({});
+    expect(openingChanges({ required_skills: ["Python"], shortlist_size: 4 }, original)).toEqual({
+      required_skills: ["Python"],
+      shortlist_size: 4,
+    });
+  });
 });
 
 describe("validateRegister / validateProfile", () => {

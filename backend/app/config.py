@@ -1,7 +1,8 @@
 from functools import lru_cache
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_JWT_SECRET = "dev-secret-change-me"
@@ -42,6 +43,19 @@ class Settings(BaseSettings):
     KEEP_AWAKE_URL: str = ""
     KEEP_AWAKE_INTERVAL_SECONDS: int = 600
 
+    # AI resume shortlisting. Groq and OpenAI both go through the openai SDK (Groq is OpenAI-compatible).
+    LLM_PROVIDER: Literal["groq", "openai"] = "groq"
+    GROQ_API_KEY: str = ""
+    OPENAI_API_KEY: str = ""
+    # A Groq model by default. With LLM_PROVIDER=openai, set a current OpenAI model name.
+    LLM_MODEL: str = Field("llama-3.3-70b-versatile", min_length=1)
+    # Empty: the temperature parameter is not sent (some newer OpenAI models only accept the default).
+    LLM_TEMPERATURE: float | None = Field(None, ge=0, le=2)
+    # Applicants whose skill match is below this are never shortlisted, even if fewer than N remain.
+    MIN_SKILL_SCORE: int = Field(60, ge=0, le=100)
+    # Resumes are read into memory and never written to disk.
+    RESUME_MAX_MB: int = Field(5, ge=1, le=20)
+
     @field_validator("DATABASE_URL")
     @classmethod
     def normalize_db_url(cls, value: str) -> str:
@@ -59,6 +73,19 @@ class Settings(BaseSettings):
             ZoneInfo(value)
         except (ZoneInfoNotFoundError, ValueError):
             raise ValueError(f"TIMEZONE {value!r} is not a known time zone, e.g. Asia/Kolkata.") from None
+        return value
+
+    @field_validator("LLM_PROVIDER", mode="before")
+    @classmethod
+    def normalize_provider(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("LLM_TEMPERATURE", mode="before")
+    @classmethod
+    def blank_temperature(cls, value):
+        # "LLM_TEMPERATURE=" in .env means: don't send a temperature.
+        if isinstance(value, str) and not value.strip():
+            return None
         return value
 
     @model_validator(mode="after")
@@ -81,6 +108,19 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.MAX_UPLOAD_MB * 1024 * 1024
+
+    @property
+    def resume_max_bytes(self) -> int:
+        return self.RESUME_MAX_MB * 1024 * 1024
+
+    @property
+    def llm_api_key(self) -> str:
+        """The API key of the chosen LLM provider ("" when it is missing)."""
+        return (self.GROQ_API_KEY if self.LLM_PROVIDER == "groq" else self.OPENAI_API_KEY).strip()
+
+    @property
+    def llm_api_key_name(self) -> str:
+        return "GROQ_API_KEY" if self.LLM_PROVIDER == "groq" else "OPENAI_API_KEY"
 
 
 @lru_cache

@@ -14,7 +14,7 @@ NULLABLE_FIELDS = {"interview_date", "description"}
 CSV_HEADER = ["Name", "Batch", "Branch", "Phone", "Email", "Company", "Designation", "Applied at"]
 
 
-def _get(db: Session, opening_id: int) -> Opening:
+def get_opening(db: Session, opening_id: int) -> Opening:
     opening = db.get(Opening, opening_id)
     if opening is None:
         raise NotFound("Opening not found.")
@@ -74,7 +74,7 @@ def get_opening_for_user(db: Session, opening_id: int, user: User) -> OpeningOut
 
 
 def update_opening(db: Session, opening_id: int, data: OpeningUpdate) -> Opening:
-    opening = _get(db, opening_id)
+    opening = get_opening(db, opening_id)
     changes = data.model_dump(exclude_unset=True)
     saved = {"apply_by": opening.apply_by, "interview_date": opening.interview_date}
     for field, value in changes.items():
@@ -97,12 +97,12 @@ def update_opening(db: Session, opening_id: int, data: OpeningUpdate) -> Opening
 
 
 def delete_opening(db: Session, opening_id: int) -> None:
-    db.delete(_get(db, opening_id))
+    db.delete(get_opening(db, opening_id))
     db.commit()
 
 
-def apply(db: Session, opening_id: int, alumni: User) -> Application:
-    opening = _get(db, opening_id)
+def check_can_apply(opening: Opening, alumni: User) -> None:
+    """The rules for applying, with or without a resume."""
     if opening.status != OpeningStatus.OPEN:
         raise BadRequest("This opening is closed.")
     if opening.is_expired:
@@ -111,6 +111,12 @@ def apply(db: Session, opening_id: int, alumni: User) -> Application:
         raise BadRequest(f"This opening is only for the {opening.batch_from}–{opening.batch_to} batch.")
     if not alumni.phone:
         raise BadRequest("Add your phone number in your profile so the CDC can contact you.")
+
+
+def apply(db: Session, opening_id: int, alumni: User) -> Application:
+    """One-tap apply, without a resume (the AI shortlist only scores resume applications)."""
+    opening = get_opening(db, opening_id)
+    check_can_apply(opening, alumni)
 
     application = Application(opening_id=opening.id, alumni_id=alumni.id)
     db.add(application)
@@ -134,7 +140,7 @@ def withdraw(db: Session, opening_id: int, alumni: User) -> None:
 
 
 def list_applicants(db: Session, opening_id: int) -> tuple[Opening, list[Application]]:
-    opening = _get(db, opening_id)
+    opening = get_opening(db, opening_id)
     applications = list(
         db.scalars(
             select(Application)
