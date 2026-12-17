@@ -1,4 +1,4 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Request, status
 
 from app.deps import CurrentUser, DbSession
 from app.schemas import LoginIn, RegisterIn, TokenOut, UserOut
@@ -16,8 +16,9 @@ def register(data: RegisterIn, db: DbSession):
 
 
 @router.post("/login", response_model=TokenOut)
-def login(data: LoginIn, db: DbSession):
-    user = auth_service.authenticate(db, data.identifier, data.password)
+def login(data: LoginIn, request: Request, db: DbSession):
+    ip = request.client.host if request.client else None
+    user = auth_service.authenticate(db, data.identifier, data.password, ip)
     return auth_service.issue_token(user)
 
 

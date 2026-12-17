@@ -1,22 +1,31 @@
+import hashlib
 import os
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import UploadFile
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.core import rate_limit
 from app.core.errors import BadRequest, Conflict, Forbidden, Unauthorized
-from app.core.security import create_access_token, hash_password, verify_password
-from app.models import AccountStatus, Role, User
+from app.core.rate_limit import limiter
+from app.core.security import create_access_token, hash_password, password_stamp, verify_password
+from app.models import AccountStatus, Avatar, Role, User
 from app.schemas import PasswordChange, ProfileUpdate, RegisterIn, TokenOut
 from app.services import invite_service
 from app.utils.images import image_extension
 from app.utils.serializers import user_out
+from app.utils.upload import InMemoryFile
 
 AVATAR_URL_PREFIX = "/uploads/avatars/"
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}
+
+
+def token_fingerprint(token: str) -> str:
+    """What is stored to recognise a sign-in (never the token itself)."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def _email_taken(db: Session, email: str, exclude_id: int | None = None) -> bool:
@@ -63,16 +72,24 @@ def register_alumni(db: Session, data: RegisterIn) -> User:
     return user
 
 
-def authenticate(db: Session, identifier: str, password: str) -> User:
-    """Sign in with an email (any case) or a roll number."""
+def authenticate(db: Session, identifier: str, password: str, ip: str | None = None) -> User:
+    """Sign in with an email (any case) or a roll number. Repeated wrong passwords are refused for a while."""
     identifier = identifier.strip()
-    user = db.scalar(
-        select(User).where(
-            or_(func.lower(User.email) == identifier.lower(), User.roll_number == identifier.upper())
-        )
-    )
+    keys = {
+        rate_limit.account_key(identifier): rate_limit.MAX_FAILURES_PER_ACCOUNT,
+        rate_limit.ip_key(ip): rate_limit.MAX_FAILURES_PER_IP,
+    }
+    limiter.check(keys, rate_limit.SIGN_IN_BLOCKED)
+    # An email always has "@" and a roll number never does, so one can't shadow the other.
+    if "@" in identifier:
+        query = select(User).where(func.lower(User.email) == identifier.lower())
+    else:
+        query = select(User).where(User.roll_number == identifier.upper())
+    user = db.scalar(query)
     if user is None or not verify_password(password, user.password_hash):
+        limiter.fail(*keys)
         raise Unauthorized("Incorrect email/roll number or password.", code="invalid_credentials")
+    limiter.clear(rate_limit.account_key(identifier))
     if user.status == AccountStatus.REJECTED:
         raise Forbidden("Your account was not approved by the CDC.", code="account_rejected")
 
@@ -82,7 +99,8 @@ def authenticate(db: Session, identifier: str, password: str) -> User:
 
 
 def issue_token(user: User) -> TokenOut:
-    return TokenOut(access_token=create_access_token(user.id, user.role), user=user_out(user))
+    token = create_access_token(user.id, user.role, user.password_hash)
+    return TokenOut(access_token=token, user=user_out(user))
 
 
 def update_profile(db: Session, user: User, data: ProfileUpdate) -> User:
@@ -108,39 +126,81 @@ def update_profile(db: Session, user: User, data: ProfileUpdate) -> User:
     return user
 
 
-def change_password(db: Session, user: User, data: PasswordChange) -> None:
+def change_password(db: Session, user: User, data: PasswordChange, token: str) -> None:
+    """Change the password and sign out every other device. `token` is this device's sign-in, which stays valid."""
+    key = rate_limit.user_key(user.id)
+    limiter.check({key: rate_limit.MAX_FAILURES_PER_ACCOUNT}, rate_limit.PASSWORD_CHANGE_BLOCKED)
     if not verify_password(data.current_password, user.password_hash):
+        limiter.fail(key)
         raise BadRequest("Current password is incorrect.")
     if data.current_password == data.new_password:
         raise BadRequest("New password must be different from the current one.")
     user.password_hash = hash_password(data.new_password)
+    user.password_changed_at = datetime.now(UTC)
+    user.password_change_token = token_fingerprint(token)
     db.commit()
+    limiter.clear(key)
 
 
-async def save_avatar(db: Session, user: User, file: UploadFile) -> User:
-    limit = settings.max_upload_bytes
-    content = await file.read(limit + 1)  # never read more than one byte past the limit
-    if len(content) > limit:
-        raise BadRequest(f"Image must be under {settings.MAX_UPLOAD_MB} MB.")
+def token_still_valid(user: User, token: str, payload: dict) -> bool:
+    """False for a sign-in made before the last password change, other than the device that changed it."""
+    if user.password_change_token is not None and user.password_change_token == token_fingerprint(token):
+        return True
+    stamp = payload.get("pwd")
+    if stamp is not None:
+        return stamp == password_stamp(user.password_hash)
+    # Tokens issued before sign-ins carried a stamp: judge them by when they were issued.
+    changed = user.password_changed_at
+    if changed is None:
+        return True
+    if changed.tzinfo is None:  # SQLite returns naive datetimes (stored as UTC)
+        changed = changed.replace(tzinfo=UTC)
+    issued_at = payload.get("iat")
+    return isinstance(issued_at, int | float) and issued_at > changed.timestamp()
+
+
+def save_avatar(db: Session, user: User, upload: InMemoryFile) -> User:
+    """Store the photo in the database, so it survives a redeploy (Render's disk is wiped on every restart)."""
+    content = upload.data
     # The bytes decide the type: a renamed or mislabelled file is refused.
     extension = image_extension(content)
     if extension is None:
         raise BadRequest("Upload a PNG, JPG or WebP image.")
 
-    folder = os.path.join(settings.UPLOAD_DIR, "avatars")
-    os.makedirs(folder, exist_ok=True)
+    # A new file name each time, so phones and browsers don't keep showing the cached old photo.
     filename = f"{user.id}-{uuid.uuid4().hex[:10]}{extension}"
-    with open(os.path.join(folder, filename), "wb") as out:
-        out.write(content)
-
-    # Delete the old photo only once the new one is saved, so a failed commit
-    # never leaves the profile pointing at a file that no longer exists.
     old_url = user.avatar_url
+    avatar = db.get(Avatar, user.id)
+    if avatar is None:
+        avatar = Avatar(user_id=user.id)
+        db.add(avatar)
+    avatar.filename = filename
+    avatar.content_type = IMAGE_TYPES[extension]
+    avatar.data = content
     user.avatar_url = AVATAR_URL_PREFIX + filename
     db.commit()
     db.refresh(user)
-    _remove_old_avatar(old_url)
+    _remove_old_avatar(old_url)  # a photo saved on disk by an older version
     return user
+
+
+def avatar_file(db: Session, filename: str) -> tuple[bytes, str] | None:
+    """The bytes and media type of a profile photo, or None. Photos saved on disk before are still served."""
+    avatar = db.scalar(select(Avatar).where(Avatar.filename == filename))
+    if avatar is not None:
+        return avatar.data, avatar.content_type
+    if os.path.basename(filename) != filename or filename.startswith("."):
+        return None
+    extension = os.path.splitext(filename)[1].lower()
+    extension = ".jpg" if extension == ".jpeg" else extension
+    if extension not in IMAGE_TYPES:
+        return None
+    path = os.path.join(settings.UPLOAD_DIR, "avatars", filename)
+    try:
+        with open(path, "rb") as legacy:
+            return legacy.read(), IMAGE_TYPES[extension]
+    except OSError:
+        return None
 
 
 def _remove_old_avatar(url: str | None) -> None:

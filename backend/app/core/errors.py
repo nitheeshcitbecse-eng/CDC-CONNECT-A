@@ -54,6 +54,11 @@ class Unprocessable(AppError):
     code = "unprocessable"
 
 
+class TooManyRequests(AppError):
+    status_code = 429
+    code = "too_many_requests"
+
+
 def error_body(code: str, message: str, details: list | None = None) -> dict:
     body: dict = {"error": {"code": code, "message": message}}
     if details:

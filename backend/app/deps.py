@@ -11,6 +11,7 @@ from app.core.errors import Forbidden, Unauthorized
 from app.core.security import decode_access_token
 from app.database import get_db
 from app.models import AccountStatus, Role, User
+from app.services import auth_service
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -34,6 +35,8 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None:
         raise Unauthorized("Account not found. Please sign in again.", code="invalid_token")
+    if not auth_service.token_still_valid(user, credentials.credentials, payload):
+        raise Unauthorized("Your password was changed. Please sign in again.", code="invalid_token")
     if user.status == AccountStatus.REJECTED:
         # The apps sign out on this code.
         raise Forbidden("Your account was not approved by the CDC.", code="account_rejected")

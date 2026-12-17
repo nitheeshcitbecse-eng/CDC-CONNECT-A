@@ -1,9 +1,7 @@
 import logging
-import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.config import settings
@@ -12,7 +10,7 @@ from app.core.llm import log_llm_config
 from app.core.migrations import run_migrations
 from app.database import SessionLocal, engine, warm_pool
 from app.middleware import setup_middleware
-from app.routers import alumni, applications, auth, health, invites, openings, referrals, users
+from app.routers import alumni, applications, auth, health, invites, openings, referrals, uploads, users
 from app.services.resume_scoring import recover_interrupted_scoring
 from app.services.seed_service import ensure_cdc_admin, seed_demo
 
@@ -70,9 +68,8 @@ def create_app() -> FastAPI:
     ):
         app.include_router(router, prefix=API_PREFIX)
 
-    # Profile photos. Saved as <user id>-<random>.<png|jpg|webp> after a content check.
-    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
+    # Profile photos, stored in the database, at /uploads/avatars/<user id>-<random>.<png|jpg|webp>.
+    app.include_router(uploads.router)
 
     @app.get("/", include_in_schema=False)
     def root():

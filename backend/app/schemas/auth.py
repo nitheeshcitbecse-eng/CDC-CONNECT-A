@@ -1,7 +1,11 @@
+import re
+
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.common import PHONE_PATTERN, Branch, check_password_bytes, clean_text
 from app.schemas.user import UserOut
+
+ROLL_PATTERN = re.compile(r"[A-Z0-9][A-Z0-9/-]*")
 
 
 class RegisterIn(BaseModel):
@@ -25,6 +29,14 @@ class RegisterIn(BaseModel):
     @classmethod
     def normalize_roll(cls, value):
         return value.strip().upper() if isinstance(value, str) else value
+
+    @field_validator("roll_number")
+    @classmethod
+    def roll_characters(cls, value):
+        # Sign-in treats anything with "@" as an email, so a roll number must never contain one.
+        if not ROLL_PATTERN.fullmatch(value):
+            raise ValueError("use letters, digits, / or - only.")
+        return value
 
     @field_validator("email", mode="before")
     @classmethod

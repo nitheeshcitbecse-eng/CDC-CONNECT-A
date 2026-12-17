@@ -4,9 +4,10 @@ import logging
 from datetime import timedelta
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import settings
+from app.config import DEFAULT_CDC_ADMIN_PASSWORD, is_local_database, settings
 from app.core import clock
 from app.core.security import hash_password
 from app.models import AccountStatus, Application, Opening, OpeningStatus, Referral, ReferralStatus, Role, User
@@ -28,16 +29,31 @@ DEMO_EMAILS = (
 DEMO_ROLLS = ("2018CSE001", "2017IT014", "2016ECE022", "2020CSE031", "2019IT008", "2021AID005", "2021EEE019")
 
 
+def _existing_admin(db: Session) -> User | None:
+    return db.scalar(select(User).where(User.role == Role.CDC).order_by(User.id).limit(1))
+
+
 def ensure_cdc_admin(db: Session) -> User:
-    """The CDC owns the app: there is no CDC sign-up, the account comes from settings."""
-    email = settings.CDC_ADMIN_EMAIL.strip().lower()
-    admin = db.scalar(select(User).where(func.lower(User.email) == email))
+    """The CDC owns the app: there is no CDC sign-up, the account comes from settings.
+
+    The settings only create the account the first time. After that the CDC account is found by its
+    role, so the CDC can change its email in the app, and nobody else is ever turned into the CDC.
+    """
+    admin = _existing_admin(db)
     if admin:
-        if admin.role != Role.CDC:
-            admin.role = Role.CDC
-            admin.status = AccountStatus.VERIFIED
-            db.commit()
         return admin
+
+    email = settings.CDC_ADMIN_EMAIL.strip().lower()
+    if db.scalar(select(User.id).where(func.lower(User.email) == email)):
+        raise RuntimeError(
+            "CDC_ADMIN_EMAIL belongs to an alumni account, so the CDC account was not created. "
+            "Set CDC_ADMIN_EMAIL to an address nobody has registered with."
+        )
+    exposed = settings.is_production or not is_local_database(settings.DATABASE_URL)
+    if exposed and settings.CDC_ADMIN_PASSWORD == DEFAULT_CDC_ADMIN_PASSWORD:
+        raise RuntimeError(
+            "CDC_ADMIN_PASSWORD is still the example password. Set your own before the first start."
+        )
 
     admin = User(
         role=Role.CDC,
@@ -47,9 +63,17 @@ def ensure_cdc_admin(db: Session) -> User:
         password_hash=hash_password(settings.CDC_ADMIN_PASSWORD),
     )
     db.add(admin)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another server process created it at the same moment.
+        db.rollback()
+        admin = _existing_admin(db)
+        if admin is None:
+            raise
+        return admin
     db.refresh(admin)
-    log.info("Created CDC admin account %s", email)
+    log.info("Created the CDC admin account")
     return admin
 
 
@@ -79,6 +103,17 @@ def seed_demo(db: Session) -> bool:
         return False
 
     cdc = ensure_cdc_admin(db)
+    try:
+        _insert_demo(db, cdc)
+    except IntegrityError:
+        # Another server process loaded the demo data at the same moment.
+        db.rollback()
+        return False
+    log.info("Demo data loaded (alumni password: %s)", DEMO_PASSWORD)
+    return True
+
+
+def _insert_demo(db: Session, cdc: User) -> None:
     today = clock.today()
 
     arjun = _alumni("Arjun R", "2018CSE001", "arjun.r@nimbuslabs.com", "+91 98765 43221", 2022, "CSE",
@@ -138,5 +173,3 @@ def seed_demo(db: Session) -> bool:
         Application(opening_id=interview.id, alumni_id=divya.id),
     ])
     db.commit()
-    log.info("Demo data loaded (alumni password: %s)", DEMO_PASSWORD)
-    return True

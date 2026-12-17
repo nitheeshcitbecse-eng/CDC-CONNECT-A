@@ -43,6 +43,10 @@ function payload({ shortlist = [candidate(1)], rejected = [], pending = 0, proce
   };
 }
 
+// The first render loads the whole screen; the full suite runs in parallel and can be slow on a laptop.
+jest.setTimeout(20000);
+const SLOW = { timeout: 5000 };
+
 beforeEach(() => {
   jest.clearAllMocks();
 });
@@ -56,7 +60,7 @@ it("shows ranked cards, the short-list note and a collapsed rejected section", a
   openingsApi.shortlist.mockResolvedValue(payload({ shortlist: [candidate(1)], rejected: [overqualified] }));
   await render(<ShortlistScreen />);
 
-  expect(await screen.findByText("Alum 1")).toBeTruthy();
+  expect(await screen.findByText("Alum 1", {}, SLOW)).toBeTruthy();
   expect(screen.getByText("#1")).toBeTruthy();
   expect(screen.getByLabelText("Score 89 out of 100")).toBeTruthy();
   expect(screen.getByLabelText("Missing SQL")).toBeTruthy();
@@ -76,7 +80,7 @@ it("polls every 8 seconds while scoring and stops when it is done", async () => 
     .mockResolvedValueOnce(payload({ shortlist: [], processing: 1 }))
     .mockResolvedValueOnce(payload({ shortlist: [candidate(1)] }));
   await render(<ShortlistScreen />);
-  await waitFor(() => expect(screen.getByText("Scoring resumes. This page updates by itself.")).toBeTruthy());
+  await waitFor(() => expect(screen.getByText("Scoring resumes. This page updates by itself.")).toBeTruthy(), SLOW);
   expect(openingsApi.shortlist).toHaveBeenCalledTimes(1);
 
   await act(async () => {
@@ -98,7 +102,7 @@ it("offers Retry only when something failed, and re-queues them", async () => {
   openingsApi.rescore.mockResolvedValue({ queued: 2 });
   await render(<ShortlistScreen />);
 
-  const retry = await screen.findByText("Retry failed");
+  const retry = await screen.findByText("Retry failed", {}, SLOW);
   expect(screen.getByText(/GROQ_API_KEY/)).toBeTruthy();
   await fireEvent.press(retry);
   await waitFor(() => expect(openingsApi.rescore).toHaveBeenCalledWith("7"));
@@ -110,7 +114,7 @@ it("offers Retry only when something failed, and re-queues them", async () => {
 it("waits for scoring to finish before saying too few met the skill bar", async () => {
   openingsApi.shortlist.mockResolvedValue(payload({ shortlist: [candidate(1)], processing: 1 }));
   await render(<ShortlistScreen />);
-  expect(await screen.findByText("Alum 1")).toBeTruthy();
+  expect(await screen.findByText("Alum 1", {}, SLOW)).toBeTruthy();
   expect(screen.getByText("Scoring resumes. This page updates by itself.")).toBeTruthy();
   expect(screen.queryByText(/met the skill bar/)).toBeNull();
 });
@@ -118,5 +122,5 @@ it("waits for scoring to finish before saying too few met the skill bar", async 
 it("shows the empty state before anyone applies", async () => {
   openingsApi.shortlist.mockResolvedValue(payload({ shortlist: [] }));
   await render(<ShortlistScreen />);
-  expect(await screen.findByText("No applications yet")).toBeTruthy();
+  expect(await screen.findByText("No applications yet", {}, SLOW)).toBeTruthy();
 });

@@ -27,11 +27,20 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app.models  # noqa: E402,F401
+from app.core.rate_limit import limiter  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.seed_service import ensure_cdc_admin  # noqa: E402
 
 CDC_LOGIN = {"identifier": "cdc@test.example.com", "password": "CdcPass@123"}
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    # Wrong-password counts live in memory for the whole process: start each test clean.
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture()

@@ -4,8 +4,22 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 DEV_JWT_SECRET = "dev-secret-change-me"
+# Published in .env.example: never good enough for a real CDC account.
+DEFAULT_CDC_ADMIN_PASSWORD = "ChangeMe@123"
+# Database hosts that mean "this computer" (db = the docker-compose service).
+LOCAL_DB_HOSTS = {None, "", "localhost", "127.0.0.1", "::1", "db"}
+
+
+def is_local_database(url: str) -> bool:
+    """SQLite, or PostgreSQL on this computer / in docker-compose."""
+    try:
+        parsed = make_url(url)
+    except Exception:
+        return False
+    return parsed.get_backend_name() == "sqlite" or parsed.host in LOCAL_DB_HOSTS
 
 
 class Settings(BaseSettings):
@@ -32,7 +46,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:8081"
 
     CDC_ADMIN_EMAIL: str = "cdc@citchennai.net"
-    CDC_ADMIN_PASSWORD: str = "ChangeMe@123"
+    CDC_ADMIN_PASSWORD: str = DEFAULT_CDC_ADMIN_PASSWORD
     CDC_ADMIN_NAME: str = "CDC Placement Cell"
 
     SEED_DEMO: bool = False
@@ -92,6 +106,12 @@ class Settings(BaseSettings):
     def check_production_secrets(self):
         if self.is_production and (self.JWT_SECRET == DEV_JWT_SECRET or len(self.JWT_SECRET) < 32):
             raise ValueError("Set JWT_SECRET to a random string of at least 32 characters when ENV=production.")
+        # Forgetting ENV=production on a server must not leave tokens signed with the public dev secret.
+        if self.JWT_SECRET == DEV_JWT_SECRET and not is_local_database(self.DATABASE_URL):
+            raise ValueError(
+                "JWT_SECRET is not set, and the database is not on this computer. "
+                "Set JWT_SECRET to a random string of at least 32 characters."
+            )
         # bcrypt refuses longer passwords: say so here instead of failing in startup seeding.
         if len(self.CDC_ADMIN_PASSWORD.encode("utf-8")) > 72:
             raise ValueError("CDC_ADMIN_PASSWORD must be at most 72 bytes.")

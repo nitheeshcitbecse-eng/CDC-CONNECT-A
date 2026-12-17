@@ -28,7 +28,8 @@ def test_upgrade_matches_models():
     run_migrations(engine)
     assert _schema_diff(engine) == []
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
+    assert inspect(engine).has_table("avatars")
 
 
 def test_upgrade_twice_is_a_no_op():

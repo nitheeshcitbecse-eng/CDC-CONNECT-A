@@ -9,6 +9,15 @@ export function safeFilename(name, fallback = "export.csv") {
   return cleaned || fallback;
 }
 
+const BOM = "\uFEFF";
+
+// response.text() drops the API's byte-order mark, and Excel needs it to read the file as UTF-8
+// (names in Tamil or with accents turn to junk without it). Put it back.
+export function withBom(text) {
+  const value = String(text ?? "");
+  return value.startsWith(BOM) ? value : BOM + value;
+}
+
 // Writes CSV text to the cache folder and opens the share sheet
 // (save to Files / Drive, send by mail or WhatsApp, open in Sheets...).
 export async function shareCsv(text, filename, dialogTitle) {
@@ -20,7 +29,7 @@ export async function shareCsv(text, filename, dialogTitle) {
   const file = new File(Paths.cache, safeFilename(filename, "applicants.csv"));
   if (file.exists) file.delete();
   file.create();
-  await file.write(text);
+  await file.write(withBom(text));
   await Sharing.shareAsync(file.uri, {
     mimeType: "text/csv",
     UTI: "public.comma-separated-values-text",

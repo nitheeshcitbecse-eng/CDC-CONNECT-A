@@ -35,6 +35,10 @@ class User(Base):
     avatar_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     password_hash: Mapped[str] = mapped_column(String(255))
+    # A password change signs out every other device: sign-ins (tokens) older than this are refused,
+    # except the one the change was made from, identified by the SHA-256 of its token.
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    password_change_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
@@ -43,6 +47,8 @@ class User(Base):
 
     referrals = relationship("Referral", back_populates="alumni", cascade="all, delete-orphan")
     applications = relationship("Application", back_populates="alumni", cascade="all, delete-orphan")
+    # Loaded only when used, so reading a user never pulls the photo bytes.
+    avatar = relationship("Avatar", uselist=False, cascade="all, delete-orphan", lazy="select")
 
     @property
     def is_cdc(self) -> bool:

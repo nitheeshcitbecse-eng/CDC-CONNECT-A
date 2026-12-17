@@ -50,7 +50,7 @@ def test_avatar_size_limit(client, make_alumni):
     too_big = PNG + b"0" * (2 * 1024 * 1024)
     res = client.post("/api/users/me/avatar", files={"file": ("big.png", too_big, "image/png")},
                       headers=auth_header(token))
-    assert res.status_code == 400
+    assert res.status_code == 413
     assert "2 MB" in res.json()["error"]["message"]
 
 
